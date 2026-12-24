@@ -1,0 +1,53 @@
+name: build-dylib
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          brew install ldid dpkg xz cmake
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/theos/theos.git $THEOS
+          git clone --depth 1 https://github.com/theos/sdks.git $THEOS/sdks
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+
+      - name: Dobby (hooker estatico)
+        run: |
+          git clone --depth 1 https://github.com/jmpews/Dobby.git
+          cd Dobby
+          cmake -B build -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDOBBY_GENERATE_SHARED=OFF
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+          cd ..
+          mkdir -p vendor/dobby
+          cp -R Dobby/include vendor/dobby/include
+          find Dobby -name "libdobby.a" -exec cp {} vendor/dobby/libdobby.a \;
+          test -f vendor/dobby/libdobby.a
+
+      - name: Build
+        run: make package FINALPACKAGE=1
+
+      - name: Recoger salida
+        run: |
+          mkdir -p dist
+          find .theos -name "*.dylib" -exec cp {} dist/ \;
+          find . -maxdepth 1 -name "*.deb" -exec cp {} dist/ \;
+          ldid -S dist/*.dylib 2>/dev/null || true
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffsamel
+          path: dist/*
