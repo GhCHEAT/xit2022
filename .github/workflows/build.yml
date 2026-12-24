@@ -33,7 +33,12 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/jmpews/Dobby.git
           cd Dobby
-          cmake -B build -DCMAKE_SYSTEM_NAME=iOS \
+          # CMAKE_SYSTEM_PROCESSOR queda vacio en cross-compile a iOS -> DOBBY_BUILD_SILICON
+          cmake -B build \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_SYSTEM_PROCESSOR=arm64 \
+            -DDOBBY_BUILD_SILICON=ON \
+            -DDOBBY_LIBRARY_TYPE=STATIC \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
             -DCMAKE_OSX_SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" \
@@ -46,20 +51,25 @@ jobs:
           cp -R Dobby/include vendor/dobby/include
           find Dobby -name "libdobby.a" -exec cp {} vendor/dobby/libdobby.a \;
           test -f vendor/dobby/libdobby.a
+          lipo -info vendor/dobby/libdobby.a
 
       - name: Build
-        run: make package FINALPACKAGE=1
+        run: |
+          make FINALPACKAGE=1
+          make package FINALPACKAGE=1 || echo "el .deb fallo, seguimos con el dylib"
 
       - name: Recoger salida
         run: |
           mkdir -p dist
-          find .theos -name "*.dylib" -exec cp {} dist/ \;
-          find . -maxdepth 1 -name "*.deb" -exec cp {} dist/ \;
-          ldid -S dist/*.dylib 2>/dev/null || true
+          find .theos -name "ffsamel.dylib" -exec cp {} dist/ \;
           ls -la dist
-          test -n "$(ls dist/*.dylib)" || { echo "no se genero dylib"; exit 1; }
+          test -f dist/ffsamel.dylib || { echo "no se genero el dylib"; exit 1; }
+          file dist/ffsamel.dylib
+          ldid -S dist/ffsamel.dylib
+          cp *.deb dist/ 2>/dev/null || true
 
       - uses: actions/upload-artifact@v4
         with:
           name: ffsamel
           path: dist/*
+          if-no-files-found: error
