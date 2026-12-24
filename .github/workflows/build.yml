@@ -7,10 +7,14 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
-
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          xcodebuild -version
 
       - name: Toolchain
         run: |
@@ -26,6 +30,7 @@ jobs:
           cd Dobby
           cmake -B build -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
             -DCMAKE_OSX_SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" \
             -DCMAKE_BUILD_TYPE=Release \
             -DDOBBY_GENERATE_SHARED=OFF
