@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <math.h>
 #import "samel.h"
 
 #define BTN      58.0
@@ -9,6 +10,7 @@
 static UIWindow *gWin;
 static UIView   *gBtn;
 static UIView   *gDot;
+static UILabel  *gLbl;
 static CAShapeLayer *gRing;
 static bool gBuilt = false, gLocked = false;
 
@@ -37,9 +39,13 @@ static CGPoint corner(int i) {
 
 static void paint(void) {
     BOOL on = samel_aim_on();
-    gRing.strokeColor = (on ? UIColor.systemRedColor : UIColor.whiteColor).CGColor;
+    BOOL always = (samel_mode() == 1);
+    UIColor *c = always ? UIColor.systemOrangeColor : UIColor.systemRedColor;
+    gRing.strokeColor = (on ? c : UIColor.whiteColor).CGColor;
     gRing.lineWidth = on ? 3.0 : 2.0;
-    gDot.backgroundColor = on ? UIColor.systemRedColor : UIColor.whiteColor;
+    gDot.backgroundColor = on ? c : UIColor.whiteColor;
+    gLbl.text = always ? @"ALL" : @"ADS";
+    gLbl.textColor = on ? c : UIColor.whiteColor;
     gBtn.layer.borderColor = (gLocked ? UIColor.systemYellowColor
                                       : [UIColor colorWithWhite:1 alpha:0.85]).CGColor;
     gBtn.alpha = on ? 1.0 : 0.85;
@@ -47,7 +53,8 @@ static void paint(void) {
 
 static void snapToNearest(void) {
     CGPoint c = gBtn.center;
-    int best = 0; CGFloat bd = CGFLOAT_MAX;
+    int best = 0;
+    CGFloat bd = CGFLOAT_MAX;
     for (int i = 0; i < 4; i++) {
         CGPoint p = corner(i);
         CGFloat d = hypot(p.x - c.x, p.y - c.y);
@@ -62,9 +69,51 @@ static void snapToNearest(void) {
     }];
 }
 
-static void build(void) {
+@interface SamelTarget : NSObject
+@end
+
+@implementation SamelTarget
+- (void)pan:(UIPanGestureRecognizer *)g {
+    if (gLocked) return;
+    CGPoint d = [g translationInView:gBtn.superview];
+    gBtn.center = CGPointMake(gBtn.center.x + d.x, gBtn.center.y + d.y);
+    [g setTranslation:CGPointZero inView:gBtn.superview];
+    if (g.state == UIGestureRecognizerStateEnded) snapToNearest();
+}
+- (void)tap:(UITapGestureRecognizer *)g {
+    (void)g;
+    samel_set_aim(!samel_aim_on());
+    paint();
+}
+- (void)dbl:(UITapGestureRecognizer *)g {
+    (void)g;
+    samel_cycle_mode();
+    paint();
+}
+- (void)hold:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    gLocked = !gLocked;
+    paint();
+    UIImpactFeedbackGenerator *h =
+        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [h impactOccurred];
+}
+- (void)rotate:(NSNotification *)n {
+    (void)n;
     UIWindowScene *sc = activeScene();
     if (!sc) return;
+    gWin.frame = sc.coordinateSpace.bounds;
+    snapToNearest();
+}
+@end
+
+static SamelTarget *gT;
+
+void samel_overlay_start(void) {
+    if (gBuilt) return;
+    UIWindowScene *sc = activeScene();
+    if (!sc) return;
+    gT = [SamelTarget new];
 
     gWin = [[UIWindow alloc] initWithWindowScene:sc];
     gWin.frame = sc.coordinateSpace.bounds;
@@ -99,81 +148,35 @@ static void build(void) {
     gDot.userInteractionEnabled = NO;
     [gBtn addSubview:gDot];
 
+    gLbl = [[UILabel alloc] initWithFrame:CGRectMake(0, BTN - 15, BTN, 9)];
+    gLbl.textAlignment = NSTextAlignmentCenter;
+    gLbl.font = [UIFont systemFontOfSize:7 weight:UIFontWeightBold];
+    gLbl.userInteractionEnabled = NO;
+    [gBtn addSubview:gLbl];
+
     NSString *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"samel.pos"];
     gBtn.center = saved ? CGPointFromString(saved) : corner(1);
-
-    UIPanGestureRecognizer *pan =
-        [[UIPanGestureRecognizer alloc] initWithTarget:nil action:NULL];
-    [gBtn addGestureRecognizer:pan];
-
-    UITapGestureRecognizer *tap =
-        [[UITapGestureRecognizer alloc] initWithTarget:nil action:NULL];
-    [gBtn addGestureRecognizer:tap];
-
-    UILongPressGestureRecognizer *hold =
-        [[UILongPressGestureRecognizer alloc] initWithTarget:nil action:NULL];
-    hold.minimumPressDuration = 0.5;
-    [gBtn addGestureRecognizer:hold];
-
-    [root addSubview:gBtn];
-    gBuilt = true;
-    paint();
-
-    // handlers
-    static id t1, t2, t3;
-    t1 = [BlockTarget new];
-    (void)t1; (void)t2; (void)t3;
-}
-
-// ---------- handlers con bloque ----------
-@interface SamelTarget : NSObject
-@end
-@implementation SamelTarget
-- (void)pan:(UIPanGestureRecognizer *)g {
-    if (gLocked) return;
-    CGPoint d = [g translationInView:gBtn.superview];
-    gBtn.center = CGPointMake(gBtn.center.x + d.x, gBtn.center.y + d.y);
-    [g setTranslation:CGPointZero inView:gBtn.superview];
-    if (g.state == UIGestureRecognizerStateEnded) snapToNearest();
-}
-- (void)tap:(UITapGestureRecognizer *)g {
-    samel_set_aim(!samel_aim_on());
-    paint();
-}
-- (void)hold:(UILongPressGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateBegan) return;
-    gLocked = !gLocked;
-    paint();
-    UIImpactFeedbackGenerator *h =
-        [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [h impactOccurred];
-}
-- (void)rotate:(NSNotification *)n {
-    UIWindowScene *sc = activeScene();
-    if (!sc) return;
-    gWin.frame = sc.coordinateSpace.bounds;
-    snapToNearest();
-}
-@end
-
-static SamelTarget *gT;
-
-void samel_overlay_start(void) {
-    if (gBuilt) return;
-    gT = [SamelTarget new];
-    build();
-    if (!gBuilt) return;
 
     UIPanGestureRecognizer *pan =
         [[UIPanGestureRecognizer alloc] initWithTarget:gT action:@selector(pan:)];
     UITapGestureRecognizer *tap =
         [[UITapGestureRecognizer alloc] initWithTarget:gT action:@selector(tap:)];
+    UITapGestureRecognizer *dbl =
+        [[UITapGestureRecognizer alloc] initWithTarget:gT action:@selector(dbl:)];
+    dbl.numberOfTapsRequired = 2;
+    [tap requireGestureRecognizerToFail:dbl];
     UILongPressGestureRecognizer *hold =
         [[UILongPressGestureRecognizer alloc] initWithTarget:gT action:@selector(hold:)];
     hold.minimumPressDuration = 0.5;
+
     [gBtn addGestureRecognizer:pan];
     [gBtn addGestureRecognizer:tap];
+    [gBtn addGestureRecognizer:dbl];
     [gBtn addGestureRecognizer:hold];
+
+    [root addSubview:gBtn];
+    gBuilt = true;
+    paint();
 
     [[NSNotificationCenter defaultCenter] addObserver:gT
                                              selector:@selector(rotate:)
