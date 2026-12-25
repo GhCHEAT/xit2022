@@ -1,8 +1,9 @@
 Package: com.venice.ffsamel
-Name: FF Samel Red Hit
+Name: Samel Red Hit
 Version: 1.0.0
 Architecture: iphoneos-arm
-Description: Registro de impacto forzado en todos los disparos
+Description: Marcador de impacto forzado y mirandinha
 Maintainer: Venice
 Author: Venice
 Section: Tweaks
+Depends: mobilesubstrate
